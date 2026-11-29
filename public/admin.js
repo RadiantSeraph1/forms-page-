@@ -194,6 +194,91 @@ async function loadBuilder() {
   $('builder').replaceChildren(...pages.map((p) => pageBlock(p, pages, fields)));
 }
 
+// ---------- Appearance ----------
+function readImage(file, cb) {
+  if (!file) return;
+  if (!/^image\//.test(file.type)) { toast('Please choose an image file'); return; }
+  if (file.size > 3.5 * 1024 * 1024) { toast('Image must be under 3.5MB'); return; }
+  const fr = new FileReader();
+  fr.onload = () => cb(fr.result);
+  fr.readAsDataURL(file);
+}
+
+function previewBox(label) {
+  const img = el('img', { style: 'max-height:60px;max-width:160px;object-fit:contain;border-radius:8px;background:#f1efec;border:1px solid var(--line);padding:4px;display:none' });
+  const none = el('span', { className: 'muted', textContent: label });
+  const wrap = el('div', { style: 'display:flex;align-items:center;gap:10px;min-height:66px' }, img, none);
+  wrap.set = (src) => { if (src) { img.src = src; img.style.display = 'block'; none.style.display = 'none'; } else { img.style.display = 'none'; none.style.display = 'inline'; } };
+  return wrap;
+}
+
+async function loadAppearance() {
+  const s = await api('/api/admin/settings');
+  const ap = { ...s };
+  const root = $('appearance');
+
+  // Logo
+  const logoPrev = previewBox('Placeholder “YOUR LOGO” shown');
+  logoPrev.set(ap.logo);
+  const logoFile = el('input', { type: 'file', accept: 'image/*' });
+  logoFile.onchange = () => readImage(logoFile.files[0], (d) => { ap.logo = d; logoPrev.set(d); });
+  const logoClear = el('button', { type: 'button', className: 'small', textContent: 'Remove logo' });
+  logoClear.onclick = () => { ap.logo = ''; logoPrev.set(''); logoFile.value = ''; };
+
+  // Background
+  const bgPrev = previewBox('Bundled photo (default)');
+  bgPrev.set(ap.background && ap.background !== 'none' ? ap.background : '');
+  const bgState = el('span', { className: 'muted', style: 'font-size:.85rem' });
+  const setBgState = () => { bgState.textContent = ap.background === 'none' ? 'No photo — solid colour' : (ap.background ? 'Custom image' : 'Bundled default photo'); };
+  setBgState();
+  const bgFile = el('input', { type: 'file', accept: 'image/*' });
+  bgFile.onchange = () => readImage(bgFile.files[0], (d) => { ap.background = d; bgPrev.set(d); setBgState(); });
+  const bgNone = el('button', { type: 'button', className: 'small', textContent: 'No photo (solid colour)' });
+  bgNone.onclick = () => { ap.background = 'none'; bgPrev.set(''); bgFile.value = ''; setBgState(); };
+  const bgDefault = el('button', { type: 'button', className: 'small', textContent: 'Restore default photo' });
+  bgDefault.onclick = () => { ap.background = ''; bgPrev.set(''); bgFile.value = ''; setBgState(); };
+
+  // Primary colour
+  const color = el('input', { type: 'color', value: /^#[0-9a-fA-F]{6}$/.test(ap.primaryColor) ? ap.primaryColor : '#ED8B36', style: 'width:52px;height:38px;padding:2px;border-radius:10px' });
+  const colorHex = el('input', { type: 'text', value: color.value, style: 'width:110px;font-family:ui-monospace,monospace' });
+  color.oninput = () => { colorHex.value = color.value.toUpperCase(); ap.primaryColor = color.value.toUpperCase(); };
+  colorHex.oninput = () => { if (/^#[0-9a-fA-F]{6}$/.test(colorHex.value)) { color.value = colorHex.value; ap.primaryColor = colorHex.value.toUpperCase(); } };
+
+  // Overlay strength
+  const veil = el('input', { type: 'range', min: '0', max: '0.9', step: '0.05', value: ap.veil || '0.5', style: 'width:220px;vertical-align:middle' });
+  const veilNum = el('span', { className: 'muted', textContent: Number(ap.veil || 0.5).toFixed(2) });
+  veil.oninput = () => { ap.veil = veil.value; veilNum.textContent = Number(veil.value).toFixed(2); };
+
+  // Footer text
+  const footer = el('input', { type: 'text', value: ap.footer || '', style: 'width:100%;max-width:520px' });
+  footer.oninput = () => { ap.footer = footer.value; };
+
+  const row = (title, hint, ...controls) => el('div', { className: 'fieldcard' },
+    el('strong', { textContent: title }),
+    hint ? el('p', { className: 'muted', style: 'margin:4px 0 10px;font-size:.85rem', textContent: hint }) : el('span'),
+    el('div', { style: 'display:flex;flex-wrap:wrap;gap:12px;align-items:center' }, ...controls));
+
+  const save = el('button', { type: 'button', className: 'primary', textContent: 'Save appearance' });
+  save.onclick = async () => {
+    save.disabled = true;
+    try {
+      await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({
+        primaryColor: ap.primaryColor, logo: ap.logo, background: ap.background, veil: ap.veil, footer: ap.footer,
+      }) });
+      toast('Appearance saved — the live form is updated');
+    } catch (e) { toast(e.message); }
+    finally { save.disabled = false; }
+  };
+
+  root.replaceChildren(
+    row('Logo', 'Shown in the orange header. PNG or SVG with a transparent background works best.', logoPrev, logoFile, logoClear),
+    row('Background photo', 'Appears inside the form card behind the fields.', bgPrev, bgState, bgFile, bgNone, bgDefault),
+    row('Primary colour', 'Used for the header, buttons, icons and accents.', color, colorHex),
+    row('Background overlay', 'How much the photo is softened so text stays readable (higher = lighter).', veil, veilNum),
+    row('Footer text', 'The reassurance line under the Submit button.', footer),
+    el('div', { style: 'margin-top:6px' }, save));
+}
+
 // ---------- Wiring ----------
 $('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -213,11 +298,12 @@ $('add-page').onclick = async () => {
   catch (e) { toast(e.message); }
 };
 
+const TABS = ['subs', 'builder', 'appearance'];
 document.querySelectorAll('.tabs button').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
-    $('tab-subs').classList.toggle('hidden', b.dataset.tab !== 'subs');
-    $('tab-builder').classList.toggle('hidden', b.dataset.tab !== 'builder');
+    for (const t of TABS) $(`tab-${t}`).classList.toggle('hidden', b.dataset.tab !== t);
+    if (b.dataset.tab === 'appearance') loadAppearance().catch((e) => toast(e.message));
   };
 });
 

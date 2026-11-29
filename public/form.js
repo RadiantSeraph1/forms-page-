@@ -27,10 +27,42 @@ $('t-doc').append(window.icon('doc'));
 $('t-sun').append(window.icon('sun'));
 $('t-bell').append(window.icon('bell'));
 
-// Show a logo file if one exists, otherwise keep the placeholder
+// Show a logo if one exists, otherwise keep the placeholder
 const logo = $('logo');
 logo.addEventListener('load', () => { logo.style.display = 'block'; $('logo-ph').style.display = 'none'; });
 logo.addEventListener('error', () => { logo.style.display = 'none'; $('logo-ph').style.display = 'block'; });
+
+// Darken/lighten a #rrggbb colour by a ratio toward black (neg) or white (pos)
+function shade(hex, ratio) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const t = ratio < 0 ? 0 : 255, p = Math.abs(ratio);
+  r = Math.round((t - r) * p + r); g = Math.round((t - g) * p + g); b = Math.round((t - b) * p + b);
+  return '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+// Apply admin branding to the form
+function applySettings(s = {}) {
+  const root = document.documentElement.style;
+  if (/^#[0-9a-fA-F]{6}$/.test(s.primaryColor || '')) {
+    root.setProperty('--orange', s.primaryColor);
+    root.setProperty('--orange-dark', shade(s.primaryColor, -0.16));
+    root.setProperty('--orange-soft', shade(s.primaryColor, 0.78));
+  }
+  if (s.veil != null && s.veil !== '') root.setProperty('--veil', String(s.veil));
+
+  const shell = document.querySelector('.shell');
+  if (s.background === 'none') {
+    shell.classList.add('no-photo');
+  } else {
+    shell.classList.remove('no-photo');
+    shell.style.backgroundImage = `url("${s.background ? s.background : 'background.png'}")`;
+  }
+
+  if (s.logo) logo.src = s.logo; else logo.src = 'logo.png';
+
+  if (s.footer != null) $('secure-text').textContent = s.footer;
+}
 
 function render() {
   const page = state.pages[state.current];
@@ -171,9 +203,10 @@ $('form').addEventListener('submit', async (e) => {
 
 $('back').addEventListener('click', () => { if (state.current > 0) { goBack(); persist(); render(); } });
 
-fetch('/api/form').then((r) => r.json()).then(({ pages, fields }) => {
+fetch('/api/form').then((r) => r.json()).then(({ pages, fields, settings }) => {
   state.pages = pages;
   state.fields = fields;
+  applySettings(settings || {});
   // Can't resume on the review page (or out of range) without a saved draft
   if (state.current >= pages.length || (state.current > 0 && state.id == null)) state.current = 0;
   render();

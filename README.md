@@ -13,6 +13,7 @@ Each page is saved to the server when the user clicks **Next**, so partial entri
 **Admin dashboard** (`/admin.html`)
 - View, filter (completed / in progress), delete and export (CSV) all submissions; the table auto-refreshes every 5 seconds
 - **Form Builder:** add, rename, retype (text/phone/date/email/number), re-icon, reorder-by-page and delete fields; add and delete pages; edit page titles/descriptions — all changes appear on the form immediately
+- **Appearance:** set the logo, background photo (or a solid colour), primary colour, overlay strength and footer text — stored in the backend and applied to the live form on save
 
 ## Run
 

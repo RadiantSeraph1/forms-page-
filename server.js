@@ -51,6 +51,24 @@ db.exec(`
   if (!cols.includes('icon')) db.exec("ALTER TABLE fields ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
 }
 
+// Branding / appearance settings (key-value)
+db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+const DEFAULT_SETTINGS = {
+  primaryColor: '#ED8B36',
+  logo: '',                 // '' = built-in placeholder, else an image data URL
+  background: '',           // '' = bundled photo, 'none' = solid colour, else an image data URL
+  veil: '0.5',              // overlay strength over the background photo (0–0.9)
+  footer: 'Your information is secure and will only be used for official company purposes.',
+};
+const putSetting = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+function getSettings() {
+  const out = { ...DEFAULT_SETTINGS };
+  for (const r of db.prepare('SELECT key, value FROM settings').all()) out[r.key] = r.value;
+  return out;
+}
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // ~4MB data URL
+function isImageDataUrl(v) { return typeof v === 'string' && /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,[a-z0-9+/=]+$/i.test(v) && v.length <= MAX_IMAGE_BYTES; }
+
 // Field types and icons the admin may choose from (keep in sync with public/icons.js)
 const FIELD_TYPES = ['text', 'tel', 'date', 'email', 'number'];
 const ICON_NAMES = ['text', 'user', 'id', 'hash', 'star', 'clock', 'calendar', 'phone', 'mail', 'lock', 'team', 'home', 'pin', 'globe'];
@@ -98,12 +116,15 @@ const getFields = () =>
 
 // ---------- App ----------
 const app = express();
-app.use(express.json({ limit: '100kb' }));
+// Allow a larger body only on the settings route (image uploads as data URLs); everything else stays small.
+const smallJson = express.json({ limit: '100kb' });
+const bigJson = express.json({ limit: '6mb' });
+app.use((req, res, next) => (req.path === '/api/admin/settings' && req.method === 'PUT' ? bigJson : smallJson)(req, res, next));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Public: form definition
+// Public: form definition (+ branding)
 app.get('/api/form', (req, res) => {
-  res.json({ pages: getPages(), fields: getFields() });
+  res.json({ pages: getPages(), fields: getFields(), settings: getSettings() });
 });
 
 // Validate and clean the given fields from input. Returns { data, errors }.
@@ -216,6 +237,32 @@ app.post('/api/admin/logout', (req, res) => {
 });
 
 app.get('/api/admin/me', requireAdmin, (req, res) => res.json({ ok: true }));
+
+// Admin: read / update branding
+app.get('/api/admin/settings', requireAdmin, (req, res) => res.json(getSettings()));
+
+app.put('/api/admin/settings', requireAdmin, (req, res) => {
+  const b = req.body || {};
+  if ('primaryColor' in b) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(b.primaryColor)) return res.status(400).json({ error: 'Colour must be a hex value like #ED8B36' });
+    putSetting.run('primaryColor', b.primaryColor.toUpperCase());
+  }
+  if ('veil' in b) {
+    const v = Number(b.veil);
+    if (!(v >= 0 && v <= 0.9)) return res.status(400).json({ error: 'Overlay must be between 0 and 0.9' });
+    putSetting.run('veil', String(v));
+  }
+  if ('footer' in b) putSetting.run('footer', String(b.footer ?? '').slice(0, 300));
+  if ('logo' in b) {
+    if (b.logo !== '' && !isImageDataUrl(b.logo)) return res.status(400).json({ error: 'Logo must be an image under 4MB' });
+    putSetting.run('logo', b.logo);
+  }
+  if ('background' in b) {
+    if (b.background !== '' && b.background !== 'none' && !isImageDataUrl(b.background)) return res.status(400).json({ error: 'Background must be an image under 4MB' });
+    putSetting.run('background', b.background);
+  }
+  res.json({ ok: true });
+});
 
 // Admin: submissions
 app.get('/api/admin/submissions', requireAdmin, (req, res) => {

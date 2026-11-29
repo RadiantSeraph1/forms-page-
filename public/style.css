@@ -8,6 +8,7 @@
   --bg: #f1f0ee;
   --card: #f6f5f3;
   --field: #fbfaf9;
+  --veil: 0.5;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -29,8 +30,10 @@ body.form-body { background: #e7e4df; }
 }
 .shell::before {
   content: ""; position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(rgba(255,251,246,.42), rgba(255,247,239,.56));
+  background: linear-gradient(hsla(32,100%,98%,var(--veil)), hsla(30,100%,96%,calc(var(--veil) + .12)));
 }
+.shell.no-photo { background: var(--card); }
+.shell.no-photo::before { background: none; }
 .content, .tabbar { background: transparent; }
 /* Let the photo show through the inputs a little */
 body.form-body input[type=text], body.form-body input[type=tel], body.form-body input[type=date],
