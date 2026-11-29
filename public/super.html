@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Super Admin</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="super">
+  <main class="admin" id="login-view">
+    <h1>Super Admin Login</h1>
+    <p class="muted">Enter the super admin password to manage the form and its appearance.</p>
+    <form id="login-form" style="max-width:360px">
+      <label for="password">Password</label>
+      <input type="password" id="password" autocomplete="current-password" required>
+      <div class="error" id="login-error"></div>
+      <div class="actions"><button class="primary" type="submit">Log in</button></div>
+    </form>
+  </main>
+
+  <main class="admin hidden" id="dash-view">
+    <div class="topbar">
+      <h1>Super Admin</h1>
+      <div class="row-actions">
+        <a href="/" target="_blank">View form ↗</a>
+        <a href="/admin.html">Normal admin ↗</a>
+        <button type="button" id="logout">Log out</button>
+      </div>
+    </div>
+
+    <div id="role-note" class="hidden" style="background:#fff3cf;color:#9a6700;padding:10px 14px;border-radius:10px;margin:12px 0;font-size:.9rem">
+      You are signed in as a <strong>normal admin</strong>, so only submissions are available. Log in with the super admin password to edit the form and appearance.
+    </div>
+
+    <div class="tabs">
+      <button type="button" data-tab="subs" class="active">Submissions</button>
+      <button type="button" data-tab="builder">Form Builder</button>
+      <button type="button" data-tab="appearance">Appearance</button>
+    </div>
+
+    <section id="tab-subs">
+      <div class="topbar">
+        <div>
+          <p class="muted" id="sub-count" style="margin:0"></p>
+          <p class="muted" style="margin:0;font-size:.85rem">Updates automatically every 5 seconds. Each page is saved as soon as the user clicks Next.</p>
+        </div>
+        <div class="row-actions">
+          <select id="status-filter">
+            <option value="all">All</option>
+            <option value="completed">Completed</option>
+            <option value="in_progress">In progress</option>
+          </select>
+          <button type="button" id="refresh">Refresh</button>
+          <a href="/api/admin/submissions.csv"><button type="button">Export CSV</button></a>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="sub-table"></table></div>
+    </section>
+
+    <section id="tab-builder" class="hidden">
+      <p class="muted">Edit page titles, and add, rename, retype or remove fields. Changes appear on the form immediately. Submissions are stored by a stable internal key, so renaming or retyping a field never breaks existing data.</p>
+      <div id="builder"></div>
+      <div class="addbar" style="margin-top:8px">
+        <button type="button" class="primary small" id="add-page">+ Add page</button>
+      </div>
+    </section>
+
+    <section id="tab-appearance" class="hidden">
+      <p class="muted">Change the form's logo, background, colour, overlay, footer and the thank-you announcement shown after submitting. Changes apply to the live form as soon as you save.</p>
+      <div id="appearance"></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script src="icons.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

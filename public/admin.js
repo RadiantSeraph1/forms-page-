@@ -32,15 +32,26 @@ async function api(url, opts = {}) {
   return json;
 }
 
+const PAGE = document.body.dataset.mode || 'normal'; // 'normal' | 'super'
+let role = null;
+
 function showLogin() {
   $('login-view').classList.remove('hidden');
   $('dash-view').classList.add('hidden');
 }
+function applyRole() {
+  if (PAGE !== 'super') return;
+  const isSuper = role === 'super';
+  document.querySelectorAll('.tabs [data-tab="builder"], .tabs [data-tab="appearance"]').forEach((b) => b.classList.toggle('hidden', !isSuper));
+  const note = $('role-note'); if (note) note.classList.toggle('hidden', isSuper);
+  if (!isSuper) document.querySelector('.tabs [data-tab="subs"]')?.click();
+}
 function showDash() {
   $('login-view').classList.add('hidden');
   $('dash-view').classList.remove('hidden');
+  applyRole();
   loadSubmissions();
-  loadBuilder();
+  if (PAGE === 'super' && role === 'super') loadBuilder();
 }
 
 // ---------- Submissions ----------
@@ -253,6 +264,15 @@ async function loadAppearance() {
   const footer = el('input', { type: 'text', value: ap.footer || '', style: 'width:100%;max-width:520px' });
   footer.oninput = () => { ap.footer = footer.value; };
 
+  // Thank-you announcement (shown after submitting)
+  const sTitle = el('input', { type: 'text', value: ap.successTitle || '', style: 'width:100%;max-width:520px' });
+  sTitle.oninput = () => { ap.successTitle = sTitle.value; };
+  const sMsg = el('input', { type: 'text', value: ap.successMessage || '', style: 'width:100%;max-width:520px' });
+  sMsg.oninput = () => { ap.successMessage = sMsg.value; };
+  const sBtn = el('input', { type: 'text', value: ap.successButton || '', style: 'width:100%;max-width:260px' });
+  sBtn.oninput = () => { ap.successButton = sBtn.value; };
+  const labelled = (t, ctrl) => el('div', { style: 'flex:1;min-width:220px' }, el('label', { textContent: t, style: 'display:block;font-size:.78rem;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px' }), ctrl);
+
   const row = (title, hint, ...controls) => el('div', { className: 'fieldcard' },
     el('strong', { textContent: title }),
     hint ? el('p', { className: 'muted', style: 'margin:4px 0 10px;font-size:.85rem', textContent: hint }) : el('span'),
@@ -264,6 +284,7 @@ async function loadAppearance() {
     try {
       await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({
         primaryColor: ap.primaryColor, logo: ap.logo, background: ap.background, veil: ap.veil, footer: ap.footer,
+        successTitle: ap.successTitle, successMessage: ap.successMessage, successButton: ap.successButton,
       }) });
       toast('Appearance saved — the live form is updated');
     } catch (e) { toast(e.message); }
@@ -276,6 +297,8 @@ async function loadAppearance() {
     row('Primary colour', 'Used for the header, buttons, icons and accents.', color, colorHex),
     row('Background overlay', 'How much the photo is softened so text stays readable (higher = lighter).', veil, veilNum),
     row('Footer text', 'The reassurance line under the Submit button.', footer),
+    row('Thank-you announcement', 'Shown after a visitor submits the form.',
+      labelled('Title', sTitle), labelled('Message', sMsg), labelled('Button', sBtn)),
     el('div', { style: 'margin-top:6px' }, save));
 }
 
@@ -284,16 +307,18 @@ $('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('login-error').textContent = '';
   try {
-    await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: $('password').value }) });
+    const r = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: $('password').value }) });
+    role = r.role;
     $('password').value = '';
     showDash();
   } catch (err) { $('login-error').textContent = err.message; }
 });
 
-$('logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); showLogin(); };
+$('logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); role = null; showLogin(); };
 $('refresh').onclick = () => loadSubmissions().then(() => toast('Refreshed'));
 $('status-filter').onchange = () => loadSubmissions();
-$('add-page').onclick = async () => {
+const addPageBtn = $('add-page');
+if (addPageBtn) addPageBtn.onclick = async () => {
   try { await api('/api/admin/pages', { method: 'POST', body: JSON.stringify({ title: 'New Page', description: '' }) }); toast('Page added'); loadBuilder(); }
   catch (e) { toast(e.message); }
 };
@@ -302,9 +327,9 @@ const TABS = ['subs', 'builder', 'appearance'];
 document.querySelectorAll('.tabs button').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
-    for (const t of TABS) $(`tab-${t}`).classList.toggle('hidden', b.dataset.tab !== t);
+    for (const t of TABS) { const el = $(`tab-${t}`); if (el) el.classList.toggle('hidden', b.dataset.tab !== t); }
     if (b.dataset.tab === 'appearance') loadAppearance().catch((e) => toast(e.message));
   };
 });
 
-fetch('/api/admin/me').then((r) => (r.ok ? showDash() : showLogin()));
+fetch('/api/admin/me').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.ok) { role = j.role; showDash(); } else showLogin(); });

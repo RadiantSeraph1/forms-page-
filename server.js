@@ -4,11 +4,16 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
 const PORT = process.env.PORT || 3000;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
+// Super admin (full access) keeps ADMIN_PASSWORD; normal admins (submissions only) use STAFF_PASSWORD.
+const SUPER_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
+const STAFF_PASSWORD = process.env.STAFF_PASSWORD || 'staff';
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data.db');
 
 if (!process.env.ADMIN_PASSWORD) {
-  console.warn('WARNING: ADMIN_PASSWORD not set, using default "admin". Set it before deploying.');
+  console.warn('WARNING: ADMIN_PASSWORD (super admin) not set, using default "admin". Set it before deploying.');
+}
+if (!process.env.STAFF_PASSWORD) {
+  console.warn('WARNING: STAFF_PASSWORD (normal admin) not set, using default "staff". Set it before deploying.');
 }
 
 // ---------- Database ----------
@@ -59,6 +64,9 @@ const DEFAULT_SETTINGS = {
   background: '',           // '' = bundled photo, 'none' = solid colour, else an image data URL
   veil: '0.5',              // overlay strength over the background photo (0–0.9)
   footer: 'Your information is secure and will only be used for official company purposes.',
+  successTitle: 'Thank you!',
+  successMessage: 'Your submission has been received.',
+  successButton: 'Submit another',
 };
 const putSetting = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
 function getSettings() {
@@ -200,7 +208,7 @@ app.post('/api/submit', (req, res) => {
 });
 
 // ---------- Admin auth (in-memory sessions, httpOnly cookie) ----------
-const sessions = new Map(); // token -> expiry
+const sessions = new Map(); // token -> { exp, role }
 const SESSION_MS = 8 * 60 * 60 * 1000;
 
 function getToken(req) {
@@ -208,26 +216,45 @@ function getToken(req) {
   return m ? m[1] : null;
 }
 
-function requireAdmin(req, res, next) {
+function currentSession(req) {
   const token = getToken(req);
-  const exp = token && sessions.get(token);
-  if (!exp || exp < Date.now()) {
-    if (token) sessions.delete(token);
-    return res.status(401).json({ error: 'Not logged in' });
-  }
+  const s = token && sessions.get(token);
+  if (!s || s.exp < Date.now()) { if (token) sessions.delete(token); return null; }
+  return s;
+}
+
+function requireAdmin(req, res, next) {
+  const s = currentSession(req);
+  if (!s) return res.status(401).json({ error: 'Not logged in' });
+  req.role = s.role;
   next();
 }
 
+function requireSuper(req, res, next) {
+  const s = currentSession(req);
+  if (!s) return res.status(401).json({ error: 'Not logged in' });
+  if (s.role !== 'super') return res.status(403).json({ error: 'Super admin access required' });
+  req.role = s.role;
+  next();
+}
+
+function matches(given, password) {
+  const g = Buffer.from(given);
+  const e = Buffer.from(password);
+  return g.length === e.length && crypto.timingSafeEqual(g, e);
+}
+
 app.post('/api/admin/login', (req, res) => {
-  const given = Buffer.from(String((req.body && req.body.password) || ''));
-  const expected = Buffer.from(ADMIN_PASSWORD);
-  const ok = given.length === expected.length && crypto.timingSafeEqual(given, expected);
-  if (!ok) return res.status(401).json({ error: 'Wrong password' });
+  const given = String((req.body && req.body.password) || '');
+  let role = null;
+  if (matches(given, SUPER_PASSWORD)) role = 'super';
+  else if (matches(given, STAFF_PASSWORD)) role = 'staff';
+  if (!role) return res.status(401).json({ error: 'Wrong password' });
   const token = crypto.randomBytes(32).toString('hex');
-  sessions.set(token, Date.now() + SESSION_MS);
+  sessions.set(token, { exp: Date.now() + SESSION_MS, role });
   const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `admin_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${secure}`);
-  res.json({ ok: true });
+  res.json({ ok: true, role });
 });
 
 app.post('/api/admin/logout', (req, res) => {
@@ -236,12 +263,12 @@ app.post('/api/admin/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/admin/me', requireAdmin, (req, res) => res.json({ ok: true }));
+app.get('/api/admin/me', requireAdmin, (req, res) => res.json({ ok: true, role: req.role }));
 
 // Admin: read / update branding
-app.get('/api/admin/settings', requireAdmin, (req, res) => res.json(getSettings()));
+app.get('/api/admin/settings', requireSuper, (req, res) => res.json(getSettings()));
 
-app.put('/api/admin/settings', requireAdmin, (req, res) => {
+app.put('/api/admin/settings', requireSuper, (req, res) => {
   const b = req.body || {};
   if ('primaryColor' in b) {
     if (!/^#[0-9a-fA-F]{6}$/.test(b.primaryColor)) return res.status(400).json({ error: 'Colour must be a hex value like #ED8B36' });
@@ -253,6 +280,9 @@ app.put('/api/admin/settings', requireAdmin, (req, res) => {
     putSetting.run('veil', String(v));
   }
   if ('footer' in b) putSetting.run('footer', String(b.footer ?? '').slice(0, 300));
+  if ('successTitle' in b) putSetting.run('successTitle', String(b.successTitle ?? '').slice(0, 120));
+  if ('successMessage' in b) putSetting.run('successMessage', String(b.successMessage ?? '').slice(0, 400));
+  if ('successButton' in b) putSetting.run('successButton', String(b.successButton ?? '').slice(0, 60));
   if ('logo' in b) {
     if (b.logo !== '' && !isImageDataUrl(b.logo)) return res.status(400).json({ error: 'Logo must be an image under 4MB' });
     putSetting.run('logo', b.logo);
@@ -302,7 +332,7 @@ app.get('/api/admin/submissions.csv', requireAdmin, (req, res) => {
 const reviewPageNum = () => db.prepare('SELECT MAX(page) AS n FROM pages').get().n;
 
 // Admin: add a field
-app.post('/api/admin/fields', requireAdmin, (req, res) => {
+app.post('/api/admin/fields', requireSuper, (req, res) => {
   const { page, label, type, placeholder, required, icon } = req.body || {};
   const pageNum = Number(page);
   if (!db.prepare('SELECT 1 FROM pages WHERE page = ?').get(pageNum)) return res.status(400).json({ error: 'Unknown page' });
@@ -319,7 +349,7 @@ app.post('/api/admin/fields', requireAdmin, (req, res) => {
 });
 
 // Admin: edit a field (label, placeholder, required, type, icon, page, order)
-app.put('/api/admin/fields/:id', requireAdmin, (req, res) => {
+app.put('/api/admin/fields/:id', requireSuper, (req, res) => {
   const { label, placeholder, required, type, icon, page, sort_order } = req.body || {};
   if (typeof label !== 'string' || !label.trim()) return res.status(400).json({ error: 'Label is required' });
   const existing = db.prepare('SELECT * FROM fields WHERE id = ?').get(Number(req.params.id));
@@ -342,14 +372,14 @@ app.put('/api/admin/fields/:id', requireAdmin, (req, res) => {
 });
 
 // Admin: delete a field
-app.delete('/api/admin/fields/:id', requireAdmin, (req, res) => {
+app.delete('/api/admin/fields/:id', requireSuper, (req, res) => {
   const result = db.prepare('DELETE FROM fields WHERE id = ?').run(Number(req.params.id));
   if (result.changes === 0) return res.status(404).json({ error: 'Field not found' });
   res.json({ ok: true });
 });
 
 // Admin: edit page titles / descriptions
-app.put('/api/admin/pages/:page', requireAdmin, (req, res) => {
+app.put('/api/admin/pages/:page', requireSuper, (req, res) => {
   const { title, description } = req.body || {};
   if (typeof title !== 'string' || !title.trim()) return res.status(400).json({ error: 'Title is required' });
   const result = db.prepare('UPDATE pages SET title = ?, description = ? WHERE page = ?').run(
@@ -362,7 +392,7 @@ app.put('/api/admin/pages/:page', requireAdmin, (req, res) => {
 });
 
 // Admin: add a content page (inserted just before the review page)
-app.post('/api/admin/pages', requireAdmin, (req, res) => {
+app.post('/api/admin/pages', requireSuper, (req, res) => {
   const { title, description } = req.body || {};
   const review = reviewPageNum();
   const tx = db.prepare('UPDATE pages SET page = page + 1 WHERE page >= ?');
@@ -380,7 +410,7 @@ app.post('/api/admin/pages', requireAdmin, (req, res) => {
 });
 
 // Admin: delete a content page (and its fields); renumbers the rest, keeps review last
-app.delete('/api/admin/pages/:page', requireAdmin, (req, res) => {
+app.delete('/api/admin/pages/:page', requireSuper, (req, res) => {
   const p = Number(req.params.page);
   const review = reviewPageNum();
   if (p === review) return res.status(400).json({ error: 'Cannot delete the review page' });

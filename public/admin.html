@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Admin Dashboard</title>
+  <title>Admin — Submissions</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-mode="normal">
   <main class="admin" id="login-view">
     <h1>Admin Login</h1>
-    <p class="muted">Enter the admin password to continue.</p>
+    <p class="muted">Enter your admin password to view submissions.</p>
     <form id="login-form" style="max-width:360px">
       <label for="password">Password</label>
       <input type="password" id="password" autocomplete="current-password" required>
@@ -20,23 +20,19 @@
 
   <main class="admin hidden" id="dash-view">
     <div class="topbar">
-      <h1>Admin Dashboard</h1>
+      <h1>Submissions</h1>
       <div class="row-actions">
         <a href="/" target="_blank">View form ↗</a>
+        <a href="/super.html">Super admin ↗</a>
         <button type="button" id="logout">Log out</button>
       </div>
-    </div>
-    <div class="tabs">
-      <button type="button" data-tab="subs" class="active">Submissions</button>
-      <button type="button" data-tab="builder">Form Builder</button>
-      <button type="button" data-tab="appearance">Appearance</button>
     </div>
 
     <section id="tab-subs">
       <div class="topbar">
         <div>
           <p class="muted" id="sub-count" style="margin:0"></p>
-          <p class="muted" style="margin:0;font-size:.85rem">Updates automatically every 5 seconds. Each page is saved as soon as the user clicks Next.</p>
+          <p class="muted" style="margin:0;font-size:.85rem">Updates automatically every 5 seconds.</p>
         </div>
         <div class="row-actions">
           <select id="status-filter">
@@ -49,19 +45,6 @@
         </div>
       </div>
       <div class="table-wrap"><table id="sub-table"></table></div>
-    </section>
-
-    <section id="tab-builder" class="hidden">
-      <p class="muted">Edit page titles, and add, rename, retype or remove fields. Changes appear on the form immediately. Submissions are stored by a stable internal key, so renaming or retyping a field never breaks existing data.</p>
-      <div id="builder"></div>
-      <div class="addbar" style="margin-top:8px">
-        <button type="button" class="primary small" id="add-page">+ Add page</button>
-      </div>
-    </section>
-
-    <section id="tab-appearance" class="hidden">
-      <p class="muted">Change the form's logo, background photo, colour, overlay and footer. Changes apply to the live form as soon as you save.</p>
-      <div id="appearance"></div>
     </section>
   </main>
 

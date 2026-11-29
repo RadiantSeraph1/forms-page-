@@ -62,6 +62,9 @@ function applySettings(s = {}) {
   if (s.logo) logo.src = s.logo; else logo.src = 'logo.png';
 
   if (s.footer != null) $('secure-text').textContent = s.footer;
+  if (s.successTitle) $('success-title').textContent = s.successTitle;
+  if (s.successMessage) $('success-message').textContent = s.successMessage;
+  if (s.successButton) $('success-button').textContent = s.successButton;
 }
 
 function render() {
