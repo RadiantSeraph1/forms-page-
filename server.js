@@ -45,6 +45,26 @@ db.exec(`
   add('updated_at', 'TEXT');
   add('token', 'TEXT');                                // secret that lets the browser update its own draft
 }
+// ... and an icon column on fields
+{
+  const cols = db.prepare('PRAGMA table_info(fields)').all().map((c) => c.name);
+  if (!cols.includes('icon')) db.exec("ALTER TABLE fields ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
+}
+
+// Field types and icons the admin may choose from (keep in sync with public/icons.js)
+const FIELD_TYPES = ['text', 'tel', 'date', 'email', 'number'];
+const ICON_NAMES = ['text', 'user', 'id', 'hash', 'star', 'clock', 'calendar', 'phone', 'mail', 'lock', 'team', 'home', 'pin', 'globe'];
+const DEFAULT_ICON = { text: 'text', tel: 'phone', date: 'calendar', email: 'mail', number: 'hash' };
+
+function slugify(s) {
+  return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'field';
+}
+function uniqueKey(base) {
+  let key = base;
+  let n = 2;
+  while (db.prepare('SELECT 1 FROM fields WHERE key = ?').get(key)) key = `${base}_${n++}`;
+  return key;
+}
 
 // Seed default pages/fields on first run
 if (db.prepare('SELECT COUNT(*) AS n FROM pages').get().n === 0) {
@@ -64,6 +84,11 @@ if (db.prepare('SELECT COUNT(*) AS n FROM pages').get().n === 0) {
   addField.run(2, 'username2', 'Username 2', 'text', '', 1, 2);
   addField.run(2, 'username3', 'Username 3', 'text', '', 1, 3);
   addField.run(3, 'team_code', 'Team Code', 'text', 'ABC123', 1, 1);
+  // Set sensible default icons on the seeded fields
+  const setIcon = db.prepare('UPDATE fields SET icon = ? WHERE key = ?');
+  setIcon.run('user', 'name'); setIcon.run('phone', 'phone'); setIcon.run('calendar', 'date');
+  setIcon.run('user', 'username1'); setIcon.run('user', 'username2'); setIcon.run('user', 'username3');
+  setIcon.run('lock', 'team_code');
 }
 
 const getPages = () => db.prepare('SELECT * FROM pages ORDER BY page').all();
@@ -91,6 +116,8 @@ function validate(fields, input) {
     if (f.required && !value) errors[f.key] = `${f.label} is required`;
     else if (value && f.type === 'tel' && !/^[0-9+()\-.\s]{5,25}$/.test(value)) errors[f.key] = `${f.label} is not a valid phone number`;
     else if (value && f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) errors[f.key] = `${f.label} is not a valid date`;
+    else if (value && f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) errors[f.key] = `${f.label} is not a valid email address`;
+    else if (value && f.type === 'number' && !/^-?\d+(\.\d+)?$/.test(value)) errors[f.key] = `${f.label} must be a number`;
     data[f.key] = value;
   }
   return { data, errors };
@@ -110,7 +137,10 @@ app.post('/api/progress', (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const page = Number(body.page);
   const fields = getFields();
-  if (!fields.some((f) => f.page === page)) return res.status(400).json({ error: 'Unknown page' });
+  // Valid to save any real content page (a page that exists and isn't the review page)
+  if (!db.prepare('SELECT 1 FROM pages WHERE page = ?').get(page) || page === reviewPageNum()) {
+    return res.status(400).json({ error: 'Unknown page' });
+  }
 
   // Validate every page up to and including this one, so a draft is always complete so far
   const { data, errors } = validate(fields.filter((f) => f.page <= page), body.values || {});
@@ -221,16 +251,52 @@ app.get('/api/admin/submissions.csv', requireAdmin, (req, res) => {
   res.send(lines.join('\n'));
 });
 
-// Admin: edit field labels / placeholders / required
-app.put('/api/admin/fields/:id', requireAdmin, (req, res) => {
-  const { label, placeholder, required } = req.body || {};
+// The review/submit page is always the last page and holds no fields.
+const reviewPageNum = () => db.prepare('SELECT MAX(page) AS n FROM pages').get().n;
+
+// Admin: add a field
+app.post('/api/admin/fields', requireAdmin, (req, res) => {
+  const { page, label, type, placeholder, required, icon } = req.body || {};
+  const pageNum = Number(page);
+  if (!db.prepare('SELECT 1 FROM pages WHERE page = ?').get(pageNum)) return res.status(400).json({ error: 'Unknown page' });
+  if (pageNum === reviewPageNum()) return res.status(400).json({ error: 'Cannot add fields to the review page' });
   if (typeof label !== 'string' || !label.trim()) return res.status(400).json({ error: 'Label is required' });
-  const result = db.prepare('UPDATE fields SET label = ?, placeholder = ?, required = ? WHERE id = ?').run(
+  const ftype = FIELD_TYPES.includes(type) ? type : 'text';
+  const ficon = ICON_NAMES.includes(icon) ? icon : (DEFAULT_ICON[ftype] || 'text');
+  const key = uniqueKey(slugify(label));
+  const nextOrder = (db.prepare('SELECT MAX(sort_order) AS n FROM fields WHERE page = ?').get(pageNum).n || 0) + 1;
+  const result = db.prepare(
+    'INSERT INTO fields (page, key, label, type, placeholder, required, sort_order, icon) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(pageNum, key, label.trim().slice(0, 200), ftype, String(placeholder ?? '').slice(0, 200), required === false ? 0 : 1, nextOrder, ficon);
+  res.json({ ok: true, id: Number(result.lastInsertRowid), key });
+});
+
+// Admin: edit a field (label, placeholder, required, type, icon, page, order)
+app.put('/api/admin/fields/:id', requireAdmin, (req, res) => {
+  const { label, placeholder, required, type, icon, page, sort_order } = req.body || {};
+  if (typeof label !== 'string' || !label.trim()) return res.status(400).json({ error: 'Label is required' });
+  const existing = db.prepare('SELECT * FROM fields WHERE id = ?').get(Number(req.params.id));
+  if (!existing) return res.status(404).json({ error: 'Field not found' });
+  const ftype = FIELD_TYPES.includes(type) ? type : existing.type;
+  const ficon = ICON_NAMES.includes(icon) ? icon : existing.icon;
+  let pageNum = page == null ? existing.page : Number(page);
+  if (!db.prepare('SELECT 1 FROM pages WHERE page = ?').get(pageNum) || pageNum === reviewPageNum()) pageNum = existing.page;
+  db.prepare('UPDATE fields SET label = ?, placeholder = ?, required = ?, type = ?, icon = ?, page = ?, sort_order = ? WHERE id = ?').run(
     label.trim().slice(0, 200),
     String(placeholder ?? '').slice(0, 200),
     required ? 1 : 0,
-    Number(req.params.id)
+    ftype,
+    ficon,
+    pageNum,
+    sort_order == null ? existing.sort_order : Number(sort_order),
+    existing.id
   );
+  res.json({ ok: true });
+});
+
+// Admin: delete a field
+app.delete('/api/admin/fields/:id', requireAdmin, (req, res) => {
+  const result = db.prepare('DELETE FROM fields WHERE id = ?').run(Number(req.params.id));
   if (result.changes === 0) return res.status(404).json({ error: 'Field not found' });
   res.json({ ok: true });
 });
@@ -245,6 +311,42 @@ app.put('/api/admin/pages/:page', requireAdmin, (req, res) => {
     Number(req.params.page)
   );
   if (result.changes === 0) return res.status(404).json({ error: 'Page not found' });
+  res.json({ ok: true });
+});
+
+// Admin: add a content page (inserted just before the review page)
+app.post('/api/admin/pages', requireAdmin, (req, res) => {
+  const { title, description } = req.body || {};
+  const review = reviewPageNum();
+  const tx = db.prepare('UPDATE pages SET page = page + 1 WHERE page >= ?');
+  db.exec('BEGIN');
+  try {
+    tx.run(review); // push the review page up one
+    db.prepare('INSERT INTO pages (page, title, description) VALUES (?, ?, ?)').run(
+      review,
+      (typeof title === 'string' && title.trim() ? title.trim() : 'New Page').slice(0, 200),
+      String(description ?? '').slice(0, 500)
+    );
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); return res.status(500).json({ error: 'Could not add page' }); }
+  res.json({ ok: true, page: review });
+});
+
+// Admin: delete a content page (and its fields); renumbers the rest, keeps review last
+app.delete('/api/admin/pages/:page', requireAdmin, (req, res) => {
+  const p = Number(req.params.page);
+  const review = reviewPageNum();
+  if (p === review) return res.status(400).json({ error: 'Cannot delete the review page' });
+  if (!db.prepare('SELECT 1 FROM pages WHERE page = ?').get(p)) return res.status(404).json({ error: 'Page not found' });
+  if (review <= 2) return res.status(400).json({ error: 'The form must keep at least one page before the review page' });
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM fields WHERE page = ?').run(p);
+    db.prepare('DELETE FROM pages WHERE page = ?').run(p);
+    db.prepare('UPDATE fields SET page = page - 1 WHERE page > ?').run(p);
+    db.prepare('UPDATE pages SET page = page - 1 WHERE page > ?').run(p);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); return res.status(500).json({ error: 'Could not delete page' }); }
   res.json({ ok: true });
 });
 

@@ -12,7 +12,7 @@ Each page is saved to the server when the user clicks **Next**, so partial entri
 
 **Admin dashboard** (`/admin.html`)
 - View, filter (completed / in progress), delete and export (CSV) all submissions; the table auto-refreshes every 5 seconds
-- Rename field labels, placeholders and required flags, and page titles/descriptions — changes show on the form immediately
+- **Form Builder:** add, rename, retype (text/phone/date/email/number), re-icon, reorder-by-page and delete fields; add and delete pages; edit page titles/descriptions — all changes appear on the form immediately
 
 ## Run
 
@@ -29,3 +29,7 @@ ADMIN_PASSWORD='choose-a-strong-password' npm start
 Environment variables: `PORT` (default 3000), `ADMIN_PASSWORD` (default `admin` — change it), `DB_PATH` (default `./data.db`).
 
 Data is stored in a SQLite file. Each submission is stored by field *key* (e.g. `username1`), so renaming a label never breaks old submissions.
+
+## Logo
+
+Drop your logo at `public/logo.png` (or `.svg` and update the `<img>` in `public/index.html`). Until then the orange header shows a "YOUR LOGO" placeholder.

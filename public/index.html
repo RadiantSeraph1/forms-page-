@@ -2,31 +2,56 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Registration Form</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Update Your Information</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="card">
-    <div class="progress" id="progress"></div>
-    <div class="step" id="step"></div>
-    <h1 id="title">Loading…</h1>
-    <p class="muted" id="description"></p>
-    <form id="form" novalidate>
-      <div id="body"></div>
-      <div class="error" id="form-error"></div>
-      <div class="actions">
-        <button type="button" id="back">Back</button>
-        <button type="submit" class="primary" id="next">Next</button>
+  <div class="shell">
+    <header class="topband">
+      <!-- Drop your logo at public/logo.png (or .svg) to replace this placeholder -->
+      <img src="logo.png" alt="Logo" class="logo" id="logo" style="display:none">
+      <div class="logo-placeholder" id="logo-ph">YOUR LOGO</div>
+    </header>
+    <div class="badge" id="badge"></div>
+
+    <main class="content">
+      <div id="form-wrap">
+        <div class="step" id="step"></div>
+        <div class="progress" id="progress"></div>
+        <h1 id="title">Loading…</h1>
+        <p class="subtitle" id="description"></p>
+        <form id="form" novalidate>
+          <div id="body"></div>
+          <div class="error" id="form-error"></div>
+          <div class="actions">
+            <button type="button" class="ghost" id="back">Back</button>
+            <button type="submit" class="primary" id="next">Next</button>
+          </div>
+        </form>
+        <div class="secure" id="secure">
+          <span id="secure-icon"></span>
+          <span>Your information is secure and will only be used for official company purposes.</span>
+        </div>
       </div>
-    </form>
-    <div id="done" class="success hidden">
-      <div class="check">✓</div>
-      <h1>Thank you!</h1>
-      <p class="muted">Your submission has been received.</p>
-      <button type="button" class="primary" onclick="location.reload()">Submit another</button>
-    </div>
-  </main>
+
+      <div id="done" class="success hidden">
+        <div class="check">✓</div>
+        <h1>Thank you!</h1>
+        <p class="subtitle">Your submission has been received.</p>
+        <div class="actions"><button type="button" class="primary" onclick="location.reload()">Submit another</button></div>
+      </div>
+    </main>
+
+    <nav class="tabbar" aria-hidden="true">
+      <button class="active" id="t-home"></button>
+      <button id="t-doc"></button>
+      <button id="t-sun"></button>
+      <button id="t-bell"></button>
+    </nav>
+  </div>
+
+  <script src="icons.js"></script>
   <script src="form.js"></script>
 </body>
 </html>

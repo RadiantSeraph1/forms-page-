@@ -1,7 +1,11 @@
 const $ = (id) => document.getElementById(id);
+
 // Draft id/token are kept in sessionStorage so a page refresh resumes the same draft
 const saved = JSON.parse(sessionStorage.getItem('formDraft') || 'null') || {};
-const state = { pages: [], fields: [], current: saved.current || 0, values: saved.values || {}, id: saved.id ?? null, token: saved.token ?? null };
+const state = {
+  pages: [], fields: [], current: saved.current || 0, values: saved.values || {},
+  id: saved.id ?? null, token: saved.token ?? null,
+};
 const persist = () => sessionStorage.setItem('formDraft', JSON.stringify({ id: state.id, token: state.token, current: state.current, values: state.values }));
 const clearDraft = () => sessionStorage.removeItem('formDraft');
 
@@ -13,6 +17,20 @@ function el(tag, props = {}, ...children) {
 
 const fieldsFor = (pageNum) => state.fields.filter((f) => f.page === pageNum);
 const isReviewPage = () => state.current === state.pages.length - 1;
+const contentPages = () => state.pages.slice(0, -1);
+
+// Chrome icons
+$('badge').append(window.icon('edit'));
+$('secure-icon').append(window.icon('lock'));
+$('t-home').append(window.icon('home'));
+$('t-doc').append(window.icon('doc'));
+$('t-sun').append(window.icon('sun'));
+$('t-bell').append(window.icon('bell'));
+
+// Show a logo file if one exists, otherwise keep the placeholder
+const logo = $('logo');
+logo.addEventListener('load', () => { logo.style.display = 'block'; $('logo-ph').style.display = 'none'; });
+logo.addEventListener('error', () => { logo.style.display = 'none'; $('logo-ph').style.display = 'block'; });
 
 function render() {
   const page = state.pages[state.current];
@@ -28,10 +46,12 @@ function render() {
   body.replaceChildren();
 
   if (isReviewPage()) {
-    for (const p of state.pages.slice(0, -1)) {
+    for (const p of contentPages()) {
+      const fields = fieldsFor(p.page);
+      if (!fields.length) continue;
       body.append(el('div', { className: 'review-section', textContent: p.title }));
       const dl = el('dl', { className: 'review' });
-      for (const f of fieldsFor(p.page)) {
+      for (const f of fields) {
         dl.append(el('div', {}, el('dt', { textContent: f.label }), el('dd', { textContent: state.values[f.key] || '—' })));
       }
       body.append(dl);
@@ -48,9 +68,11 @@ function render() {
       value: state.values[f.key] || '', required: f.required,
     });
     if (f.type === 'tel') input.autocomplete = 'tel';
+    if (f.type === 'email') input.autocomplete = 'email';
     if (f.key === 'name') input.autocomplete = 'name';
     input.addEventListener('input', () => { state.values[f.key] = input.value; persist(); });
-    body.append(label, input, el('div', { className: 'error', id: `err_${f.key}` }));
+    const wrap = el('div', { className: 'inp' }, window.icon(f.icon || 'text'), input);
+    body.append(label, wrap, el('div', { className: 'error', id: `err_${f.key}` }));
   }
   body.querySelector('input')?.focus();
 }
@@ -62,7 +84,10 @@ function validatePage() {
     let msg = '';
     if (f.required && !v) msg = `${f.label} is required`;
     else if (v && f.type === 'tel' && !/^[0-9+()\-.\s]{5,25}$/.test(v)) msg = 'Please enter a valid phone number';
-    $(`err_${f.key}`).textContent = msg;
+    else if (v && f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) msg = 'Please enter a valid email address';
+    else if (v && f.type === 'number' && !/^-?\d+(\.\d+)?$/.test(v)) msg = 'Please enter a number';
+    const e = $(`err_${f.key}`);
+    if (e) e.textContent = msg;
     if (msg) ok = false;
   }
   return ok;
@@ -90,7 +115,6 @@ async function savePage() {
   try {
     const { res, json } = await post('/api/progress', { id: state.id, token: state.token, page: page.page, values });
     if (res.status === 403 || res.status === 409) {
-      // Draft is gone or already submitted: start a fresh one from this page's data
       clearDraft(); state.id = null; state.token = null;
       return savePage();
     }
@@ -111,16 +135,9 @@ async function submit() {
   $('next').disabled = true;
   try {
     const { res, json } = await post('/api/submit', { id: state.id, token: state.token });
-    if (!res.ok) {
-      showServerErrors(json, 'Submission failed');
-      return;
-    }
+    if (!res.ok) { showServerErrors(json, 'Submission failed'); return; }
     clearDraft();
-    $('form').classList.add('hidden');
-    $('progress').classList.add('hidden');
-    $('step').classList.add('hidden');
-    $('title').classList.add('hidden');
-    $('description').classList.add('hidden');
+    $('form-wrap').classList.add('hidden');
     $('done').classList.remove('hidden');
   } catch {
     $('form-error').textContent = 'Network error — please try again.';
@@ -129,23 +146,35 @@ async function submit() {
   }
 }
 
+// Move forward/back, skipping empty content pages (the review page is never skipped)
+function goForward() {
+  let next = state.current + 1;
+  while (next < state.pages.length - 1 && fieldsFor(state.pages[next].page).length === 0) next++;
+  state.current = next;
+}
+function goBack() {
+  let prev = state.current - 1;
+  while (prev > 0 && fieldsFor(state.pages[prev].page).length === 0) prev--;
+  state.current = Math.max(0, prev);
+}
+
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if ($('next').disabled) return;
   if (isReviewPage()) return submit();
   if (!validatePage()) return;
-  if (!(await savePage())) return;
-  state.current++;
+  if (fieldsFor(state.pages[state.current].page).length && !(await savePage())) return;
+  goForward();
   persist();
   render();
 });
 
-$('back').addEventListener('click', () => { if (state.current > 0) { state.current--; persist(); render(); } });
+$('back').addEventListener('click', () => { if (state.current > 0) { goBack(); persist(); render(); } });
 
 fetch('/api/form').then((r) => r.json()).then(({ pages, fields }) => {
   state.pages = pages;
   state.fields = fields;
-  // Can't resume on the review page without a saved draft
+  // Can't resume on the review page (or out of range) without a saved draft
   if (state.current >= pages.length || (state.current > 0 && state.id == null)) state.current = 0;
   render();
 }).catch(() => { $('title').textContent = 'Could not load form'; });
