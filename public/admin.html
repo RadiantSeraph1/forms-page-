@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="card" id="login-view">
+    <h1>Admin Login</h1>
+    <p class="muted">Enter the admin password to continue.</p>
+    <form id="login-form">
+      <label for="password">Password</label>
+      <input type="password" id="password" autocomplete="current-password" required>
+      <div class="error" id="login-error"></div>
+      <div class="actions"><span></span><button class="primary" type="submit">Log in</button></div>
+    </form>
+  </main>
+
+  <main class="card wide hidden" id="dash-view">
+    <div class="topbar">
+      <h1>Admin Dashboard</h1>
+      <div>
+        <a href="/" target="_blank">View form ↗</a>
+        &nbsp;<button type="button" id="logout">Log out</button>
+      </div>
+    </div>
+    <div class="tabs">
+      <button type="button" data-tab="subs" class="active">Submissions</button>
+      <button type="button" data-tab="fields">Edit Fields</button>
+    </div>
+
+    <section id="tab-subs">
+      <div class="topbar">
+        <p class="muted" id="sub-count" style="margin:0"></p>
+        <div>
+          <button type="button" id="refresh">Refresh</button>
+          <a href="/api/admin/submissions.csv"><button type="button">Export CSV</button></a>
+        </div>
+      </div>
+      <div class="table-wrap" style="margin-top:12px"><table id="sub-table"></table></div>
+    </section>
+
+    <section id="tab-fields" class="hidden">
+      <h2>Pages</h2>
+      <div id="page-list"></div>
+      <h2>Fields</h2>
+      <p class="muted">Rename labels and placeholders. Changes appear on the form immediately; existing submissions are kept.</p>
+      <div id="field-list"></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script src="admin.js"></script>
+</body>
+</html>

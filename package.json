@@ -1,0 +1,25 @@
+{
+  "name": "forms-page",
+  "version": "1.0.0",
+  "description": "Multi-page form with admin dashboard",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --no-warnings server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RadiantSeraph1/forms-page-.git"
+  },
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/RadiantSeraph1/forms-page-/issues"
+  },
+  "homepage": "https://github.com/RadiantSeraph1/forms-page-#readme",
+  "dependencies": {
+    "express": "^4.22.3"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Registration Form</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="card">
+    <div class="progress" id="progress"></div>
+    <div class="step" id="step"></div>
+    <h1 id="title">Loading…</h1>
+    <p class="muted" id="description"></p>
+    <form id="form" novalidate>
+      <div id="body"></div>
+      <div class="error" id="form-error"></div>
+      <div class="actions">
+        <button type="button" id="back">Back</button>
+        <button type="submit" class="primary" id="next">Next</button>
+      </div>
+    </form>
+    <div id="done" class="success hidden">
+      <div class="check">✓</div>
+      <h1>Thank you!</h1>
+      <p class="muted">Your submission has been received.</p>
+      <button type="button" class="primary" onclick="location.reload()">Submit another</button>
+    </div>
+  </main>
+  <script src="form.js"></script>
+</body>
+</html>
