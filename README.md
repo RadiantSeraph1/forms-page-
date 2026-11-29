@@ -8,8 +8,10 @@ A 4-step web form with an admin dashboard, backed by Node.js + Express + SQLite.
 3. Team code
 4. Review & submit
 
+Each page is saved to the server when the user clicks **Next**, so partial entries show up in the admin dashboard straight away (marked *In progress: page X of 4*). A page refresh resumes the same entry.
+
 **Admin dashboard** (`/admin.html`)
-- View, delete and export (CSV) all submissions
+- View, filter (completed / in progress), delete and export (CSV) all submissions; the table auto-refreshes every 5 seconds
 - Rename field labels, placeholders and required flags, and page titles/descriptions — changes show on the form immediately
 
 ## Run

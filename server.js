@@ -36,6 +36,16 @@ db.exec(`
   );
 `);
 
+// Migrate older databases: add progress-tracking columns to submissions
+{
+  const cols = db.prepare('PRAGMA table_info(submissions)').all().map((c) => c.name);
+  const add = (name, def) => { if (!cols.includes(name)) db.exec(`ALTER TABLE submissions ADD COLUMN ${name} ${def}`); };
+  add('status', "TEXT NOT NULL DEFAULT 'completed'"); // 'in_progress' | 'completed'
+  add('last_page', 'INTEGER NOT NULL DEFAULT 0');     // highest page saved
+  add('updated_at', 'TEXT');
+  add('token', 'TEXT');                                // secret that lets the browser update its own draft
+}
+
 // Seed default pages/fields on first run
 if (db.prepare('SELECT COUNT(*) AS n FROM pages').get().n === 0) {
   const addPage = db.prepare('INSERT INTO pages (page, title, description) VALUES (?, ?, ?)');
@@ -71,10 +81,8 @@ app.get('/api/form', (req, res) => {
   res.json({ pages: getPages(), fields: getFields() });
 });
 
-// Public: submit form
-app.post('/api/submit', (req, res) => {
-  const input = req.body && typeof req.body === 'object' ? req.body : {};
-  const fields = getFields();
+// Validate and clean the given fields from input. Returns { data, errors }.
+function validate(fields, input) {
   const data = {};
   const errors = {};
   for (const f of fields) {
@@ -85,9 +93,59 @@ app.post('/api/submit', (req, res) => {
     else if (value && f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) errors[f.key] = `${f.label} is not a valid date`;
     data[f.key] = value;
   }
+  return { data, errors };
+}
+
+// Look up a draft the browser owns (id + matching secret token)
+function findOwnDraft(id, token) {
+  if (!Number.isInteger(id) || typeof token !== 'string') return null;
+  const row = db.prepare('SELECT * FROM submissions WHERE id = ?').get(id);
+  if (!row || !row.token || row.token.length !== token.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(row.token), Buffer.from(token))) return null;
+  return row;
+}
+
+// Public: save one page. Creates the draft on the first page, updates it after that.
+app.post('/api/progress', (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const page = Number(body.page);
+  const fields = getFields();
+  if (!fields.some((f) => f.page === page)) return res.status(400).json({ error: 'Unknown page' });
+
+  // Validate every page up to and including this one, so a draft is always complete so far
+  const { data, errors } = validate(fields.filter((f) => f.page <= page), body.values || {});
   if (Object.keys(errors).length) return res.status(400).json({ errors });
-  const result = db.prepare('INSERT INTO submissions (data) VALUES (?)').run(JSON.stringify(data));
-  res.json({ ok: true, id: Number(result.lastInsertRowid) });
+
+  if (body.id == null) {
+    const token = crypto.randomBytes(24).toString('hex');
+    const result = db.prepare(
+      "INSERT INTO submissions (data, status, last_page, updated_at, token) VALUES (?, 'in_progress', ?, datetime('now'), ?)"
+    ).run(JSON.stringify(data), page, token);
+    return res.json({ ok: true, id: Number(result.lastInsertRowid), token });
+  }
+
+  const row = findOwnDraft(Number(body.id), body.token);
+  if (!row) return res.status(403).json({ error: 'Draft not found' });
+  if (row.status === 'completed') return res.status(409).json({ error: 'Already submitted' });
+  const merged = { ...JSON.parse(row.data), ...data };
+  db.prepare("UPDATE submissions SET data = ?, last_page = MAX(last_page, ?), updated_at = datetime('now') WHERE id = ?")
+    .run(JSON.stringify(merged), page, row.id);
+  res.json({ ok: true, id: row.id, token: body.token });
+});
+
+// Public: final submit. Checks every field of the saved draft and marks it completed.
+app.post('/api/submit', (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const row = findOwnDraft(Number(body.id), body.token);
+  if (!row) return res.status(403).json({ error: 'Draft not found' });
+  if (row.status === 'completed') return res.json({ ok: true, id: row.id });
+  const fields = getFields();
+  const { data, errors } = validate(fields, JSON.parse(row.data));
+  if (Object.keys(errors).length) return res.status(400).json({ errors });
+  const lastPage = db.prepare('SELECT MAX(page) AS n FROM pages').get().n;
+  db.prepare("UPDATE submissions SET data = ?, status = 'completed', last_page = ?, updated_at = datetime('now'), token = NULL WHERE id = ?")
+    .run(JSON.stringify(data), lastPage, row.id);
+  res.json({ ok: true, id: row.id });
 });
 
 // ---------- Admin auth (in-memory sessions, httpOnly cookie) ----------
@@ -132,8 +190,11 @@ app.get('/api/admin/me', requireAdmin, (req, res) => res.json({ ok: true }));
 // Admin: submissions
 app.get('/api/admin/submissions', requireAdmin, (req, res) => {
   const rows = db.prepare('SELECT * FROM submissions ORDER BY id DESC').all()
-    .map((r) => ({ id: r.id, created_at: r.created_at, data: JSON.parse(r.data) }));
-  res.json({ fields: getFields(), submissions: rows });
+    .map((r) => ({
+      id: r.id, created_at: r.created_at, updated_at: r.updated_at || r.created_at,
+      status: r.status, last_page: r.last_page, data: JSON.parse(r.data),
+    }));
+  res.json({ pages: getPages(), fields: getFields(), submissions: rows });
 });
 
 app.delete('/api/admin/submissions/:id', requireAdmin, (req, res) => {
@@ -149,10 +210,11 @@ app.get('/api/admin/submissions.csv', requireAdmin, (req, res) => {
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // guard against spreadsheet formula injection
     return `"${s.replace(/"/g, '""')}"`;
   };
-  const lines = [['ID', 'Submitted At', ...fields.map((f) => f.label)].map(esc).join(',')];
+  const lines = [['ID', 'Status', 'Last Page Saved', 'Started At', 'Last Updated', ...fields.map((f) => f.label)].map(esc).join(',')];
   for (const r of rows) {
     const d = JSON.parse(r.data);
-    lines.push([r.id, r.created_at, ...fields.map((f) => d[f.key])].map(esc).join(','));
+    const status = r.status === 'completed' ? 'Completed' : 'In progress';
+    lines.push([r.id, status, r.last_page, r.created_at, r.updated_at || r.created_at, ...fields.map((f) => d[f.key])].map(esc).join(','));
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="submissions.csv"');

@@ -35,12 +35,22 @@ function showDash() {
 }
 
 // ---------- Submissions ----------
+function statusBadge(s, pages) {
+  if (s.status === 'completed') return el('span', { className: 'badge done', textContent: 'Completed' });
+  const page = pages.find((p) => p.page === s.last_page);
+  return el('span', { className: 'badge progress', textContent: `In progress: page ${s.last_page} of ${pages.length}`, title: page ? `Saved up to "${page.title}"` : '' });
+}
+
 async function loadSubmissions() {
-  const { fields, submissions } = await api('/api/admin/submissions');
-  $('sub-count').textContent = `${submissions.length} submission${submissions.length === 1 ? '' : 's'}`;
-  const head = el('tr', {}, el('th', { textContent: '#' }), el('th', { textContent: 'Submitted (UTC)' }),
+  const { pages, fields, submissions } = await api('/api/admin/submissions');
+  const filter = $('status-filter').value;
+  const shown = submissions.filter((s) => filter === 'all' || s.status === filter);
+  const done = submissions.filter((s) => s.status === 'completed').length;
+  $('sub-count').textContent = `${submissions.length} total · ${done} completed · ${submissions.length - done} in progress`;
+  const head = el('tr', {}, el('th', { textContent: '#' }), el('th', { textContent: 'Status' }),
+    el('th', { textContent: 'Last updated (UTC)' }),
     ...fields.map((f) => el('th', { textContent: f.label })), el('th'));
-  const rows = submissions.map((s) => {
+  const rows = shown.map((s) => {
     const del = el('button', { className: 'danger', type: 'button', textContent: 'Delete' });
     del.onclick = async () => {
       if (!confirm(`Delete submission #${s.id}?`)) return;
@@ -48,12 +58,20 @@ async function loadSubmissions() {
       toast('Deleted');
       loadSubmissions();
     };
-    return el('tr', {}, el('td', { textContent: s.id }), el('td', { textContent: s.created_at }),
+    return el('tr', {}, el('td', { textContent: s.id }), el('td', {}, statusBadge(s, pages)),
+      el('td', { textContent: s.updated_at }),
       ...fields.map((f) => el('td', { textContent: s.data[f.key] ?? '' })), el('td', {}, del));
   });
-  if (!rows.length) rows.push(el('tr', {}, el('td', { colSpan: fields.length + 3, textContent: 'No submissions yet.' })));
+  if (!rows.length) rows.push(el('tr', {}, el('td', { colSpan: fields.length + 4, textContent: 'No submissions yet.' })));
   $('sub-table').replaceChildren(el('thead', {}, head), el('tbody', {}, ...rows));
 }
+
+// Auto-refresh the submissions table every 5 seconds while it is visible
+setInterval(() => {
+  if (!$('dash-view').classList.contains('hidden') && !$('tab-subs').classList.contains('hidden') && !document.hidden) {
+    loadSubmissions().catch(() => {});
+  }
+}, 5000);
 
 // ---------- Fields & pages ----------
 async function loadFields() {
@@ -105,6 +123,7 @@ $('login-form').addEventListener('submit', async (e) => {
 });
 
 $('logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); showLogin(); };
+$('status-filter').onchange = () => loadSubmissions();
 $('refresh').onclick = () => loadSubmissions().then(() => toast('Refreshed'));
 
 document.querySelectorAll('.tabs button').forEach((b) => {

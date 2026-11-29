@@ -1,5 +1,9 @@
 const $ = (id) => document.getElementById(id);
-const state = { pages: [], fields: [], current: 0, values: {} };
+// Draft id/token are kept in sessionStorage so a page refresh resumes the same draft
+const saved = JSON.parse(sessionStorage.getItem('formDraft') || 'null') || {};
+const state = { pages: [], fields: [], current: saved.current || 0, values: saved.values || {}, id: saved.id ?? null, token: saved.token ?? null };
+const persist = () => sessionStorage.setItem('formDraft', JSON.stringify({ id: state.id, token: state.token, current: state.current, values: state.values }));
+const clearDraft = () => sessionStorage.removeItem('formDraft');
 
 function el(tag, props = {}, ...children) {
   const e = Object.assign(document.createElement(tag), props);
@@ -45,7 +49,7 @@ function render() {
     });
     if (f.type === 'tel') input.autocomplete = 'tel';
     if (f.key === 'name') input.autocomplete = 'name';
-    input.addEventListener('input', () => { state.values[f.key] = input.value; });
+    input.addEventListener('input', () => { state.values[f.key] = input.value; persist(); });
     body.append(label, input, el('div', { className: 'error', id: `err_${f.key}` }));
   }
   body.querySelector('input')?.focus();
@@ -64,17 +68,54 @@ function validatePage() {
   return ok;
 }
 
+async function post(url, body) {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const json = await res.json().catch(() => ({}));
+  return { res, json };
+}
+
+function showServerErrors(json, fallback) {
+  const errs = json.errors || {};
+  for (const [key, msg] of Object.entries(errs)) { const e = $(`err_${key}`); if (e) e.textContent = msg; }
+  $('form-error').textContent = Object.keys(errs).length ? Object.values(errs).join('. ') : (json.error || fallback);
+}
+
+// Save the current page to the server before moving on
+async function savePage() {
+  const page = state.pages[state.current];
+  // Send all answers so far (this page and earlier ones)
+  const values = Object.fromEntries(state.fields.filter((f) => f.page <= page.page).map((f) => [f.key, state.values[f.key] || '']));
+  $('next').disabled = true;
+  $('next').textContent = 'Saving…';
+  try {
+    const { res, json } = await post('/api/progress', { id: state.id, token: state.token, page: page.page, values });
+    if (res.status === 403 || res.status === 409) {
+      // Draft is gone or already submitted: start a fresh one from this page's data
+      clearDraft(); state.id = null; state.token = null;
+      return savePage();
+    }
+    if (!res.ok) { showServerErrors(json, 'Could not save, please try again.'); return false; }
+    state.id = json.id;
+    state.token = json.token;
+    return true;
+  } catch {
+    $('form-error').textContent = 'Network error, your answers were not saved. Please try again.';
+    return false;
+  } finally {
+    $('next').disabled = false;
+    $('next').textContent = isReviewPage() ? 'Submit' : 'Next';
+  }
+}
+
 async function submit() {
   $('next').disabled = true;
   try {
-    const res = await fetch('/api/submit', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state.values),
-    });
-    const json = await res.json();
+    const { res, json } = await post('/api/submit', { id: state.id, token: state.token });
     if (!res.ok) {
-      $('form-error').textContent = Object.values(json.errors || { e: 'Submission failed' }).join('. ');
+      showServerErrors(json, 'Submission failed');
       return;
     }
+    clearDraft();
     $('form').classList.add('hidden');
     $('progress').classList.add('hidden');
     $('step').classList.add('hidden');
@@ -88,18 +129,23 @@ async function submit() {
   }
 }
 
-$('form').addEventListener('submit', (e) => {
+$('form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if ($('next').disabled) return;
   if (isReviewPage()) return submit();
   if (!validatePage()) return;
+  if (!(await savePage())) return;
   state.current++;
+  persist();
   render();
 });
 
-$('back').addEventListener('click', () => { if (state.current > 0) { state.current--; render(); } });
+$('back').addEventListener('click', () => { if (state.current > 0) { state.current--; persist(); render(); } });
 
 fetch('/api/form').then((r) => r.json()).then(({ pages, fields }) => {
   state.pages = pages;
   state.fields = fields;
+  // Can't resume on the review page without a saved draft
+  if (state.current >= pages.length || (state.current > 0 && state.id == null)) state.current = 0;
   render();
 }).catch(() => { $('title').textContent = 'Could not load form'; });
