@@ -18,20 +18,27 @@ body {
 }
 
 /* ---------- Public form shell (mobile-style) ---------- */
-/* Photo background sits behind the form; a soft wash keeps text readable */
-body.form-body {
-  background: linear-gradient(rgba(255,247,238,.55), rgba(255,243,230,.75)),
-    url("background.png") center / cover fixed no-repeat;
-}
+body.form-body { background: #e7e4df; }
+/* The photo is the form card's own background; a light veil keeps text readable */
 .shell {
   max-width: 460px; margin: 0 auto; min-height: 100vh;
-  background: rgba(247,246,244,.80);
-  backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px);
   position: relative; display: flex; flex-direction: column;
   box-shadow: 0 0 60px rgba(0,0,0,.12);
+  background: url("background.png") center / cover no-repeat;
+  isolation: isolate;
+}
+.shell::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(rgba(255,251,246,.42), rgba(255,247,239,.56));
 }
 .content, .tabbar { background: transparent; }
-.badge { box-shadow: 0 0 0 7px rgba(247,246,244,.9), 0 10px 24px rgba(237,139,54,.45); }
+/* Let the photo show through the inputs a little */
+body.form-body input[type=text], body.form-body input[type=tel], body.form-body input[type=date],
+body.form-body input[type=email], body.form-body input[type=number], body.form-body input[type=password] {
+  background: rgba(255,255,255,.82); backdrop-filter: blur(2px);
+}
+.badge { box-shadow: 0 0 0 7px rgba(255,252,248,.92), 0 10px 24px rgba(237,139,54,.45); }
+.tabbar { border-top-color: rgba(0,0,0,.08); }
 .topband {
   background: linear-gradient(180deg, var(--orange), var(--orange-dark));
   height: 112px; display: flex; align-items: center; justify-content: center;
